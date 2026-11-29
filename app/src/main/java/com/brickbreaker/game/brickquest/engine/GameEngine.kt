@@ -633,7 +633,7 @@ class GameEngine(
                         BrickSpecial.POWER_MULTI_BALL -> "×2"
                         BrickSpecial.POWER_LASER_BEAM -> "⚡"
                         BrickSpecial.POWER_PADDLE_EXPAND -> "↔"
-                        else -> ""
+                        BrickSpecial.NONE, BrickSpecial.BOMB_3X3 -> ""
                     }
                     cache.badgePaint.textSize = (cs * 0.22f).coerceIn(11f, 22f)
                     cache.badgePaint.color = android.graphics.Color.WHITE
