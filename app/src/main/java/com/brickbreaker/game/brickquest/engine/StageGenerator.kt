@@ -84,9 +84,10 @@ object StageGenerator {
      * HP multiplier on top of K. Tuned by running a bot on the REAL engine (best of 8 random
      * aims per turn, no Lightning / +25 Balls): at 3.0 early stages are won in 3-5 turns,
      * stage ~300 bosses are won 2 out of 3 times and stage 1000 bosses 1 out of 3.
+     * Raised from 3.0 to 3.25 when laser orbs started firing for every ball (they got stronger).
      * Raise for a harder game, lower for an easier one.
      */
-    var budgetScale: Float = 3.0f
+    var budgetScale: Float = 3.25f
 
     private val PATTERN_NAMES = arrayOf(
         "Block", "Mirror", "Diamond", "Frame", "Checker", "Towers",

@@ -102,6 +102,8 @@ class BallEntity {
     var active: Boolean = true
     var returning: Boolean = false
     var gathering: Boolean = false
+    /** Pickup this ball is currently touching (-1 = none), so one pass fires a laser orb once. */
+    var touchingPickupId: Int = -1
     val trailX = FloatArray(4)
     val trailY = FloatArray(4)
     var trailCount: Int = 0
@@ -501,6 +503,7 @@ class BrickQuestEngine(
         b.returning = false
         b.gathering = false
         b.trailCount = 0
+        b.touchingPickupId = -1
         return b
     }
 
@@ -890,6 +893,8 @@ class BrickQuestEngine(
         val catchZoneSpan = (paddleY - catchZoneTop).coerceAtLeast(1f)
 
         for (bIndex in 0 until balls.size) {
+            // Safety: something during this loop may have recycled the balls (stage clear).
+            if (bIndex >= balls.size) break
             val ball = balls[bIndex]
             if (!ball.active) continue
 
@@ -1001,16 +1006,24 @@ class BrickQuestEngine(
                 }
             }
 
-            // Check Pickups using squared distance (avoids sqrt/hypot!)
+            // Check Pickups using squared distance (avoids sqrt/hypot!).
+            // Each ball triggers a pickup once per pass: a laser orb fires for every ball that
+            // flies through it (like classic brick breakers), not once per turn.
+            var touchingId = -1
             for (pIdx in 0 until pickups.size) {
                 val pickup = pickups[pIdx]
                 if (pickup.collected) continue
                 val pdx = ball.x - pickup.cx
                 val pdy = ball.y - pickup.cy
                 if (pdx * pdx + pdy * pdy <= pickupHitRSq) {
-                    handlePickupHit(pickup)
+                    touchingId = pickup.id
+                    if (ball.touchingPickupId != pickup.id) {
+                        handlePickupHit(pickup)
+                    }
+                    break
                 }
             }
+            ball.touchingPickupId = touchingId
 
             // O(1) Spatial Grid Brick Collision (checks only the 1–4 cells touching the ball!)
             var collidedBrick: BrickEntity? = null
@@ -1227,34 +1240,35 @@ class BrickQuestEngine(
                 floatingTexts.add(FloatingTextFx(x = pickup.cx, y = pickup.cy, text = "+1", rgb = 0xF0ABFC))
             }
             PickupKind.LASER_HORIZONTAL -> {
-                if (!pickup.triggeredThisTurn) {
-                    pickup.triggeredThisTurn = true
-                    laserSoundCounter++
-                    laserBeams.add(LaserBeamFx(isHorizontal = true, gridCoord = pickup.cy, rgb = 0x4ADE80, life = 1.0f))
-                    val targets = bricks.filter { it.row == pickup.row }
-                    for (t in targets) damageBrick(t, damage = max(2, damagePerHit + 1), fromChain = true)
-                }
+                pickup.triggeredThisTurn = true
+                fireLaserOrb(pickup, horizontal = true, vertical = false)
             }
             PickupKind.LASER_VERTICAL -> {
-                if (!pickup.triggeredThisTurn) {
-                    pickup.triggeredThisTurn = true
-                    laserSoundCounter++
-                    laserBeams.add(LaserBeamFx(isHorizontal = false, gridCoord = pickup.cx, rgb = 0x38BDF8, life = 1.0f))
-                    val targets = bricks.filter { it.col == pickup.col }
-                    for (t in targets) damageBrick(t, damage = max(2, damagePerHit + 1), fromChain = true)
-                }
+                pickup.triggeredThisTurn = true
+                fireLaserOrb(pickup, horizontal = false, vertical = true)
             }
             PickupKind.LASER_CROSS -> {
-                if (!pickup.triggeredThisTurn) {
-                    pickup.triggeredThisTurn = true
-                    laserSoundCounter++
-                    laserBeams.add(LaserBeamFx(true, pickup.cy, 0x4ADE80, 1.0f))
-                    laserBeams.add(LaserBeamFx(false, pickup.cx, 0x38BDF8, 1.0f))
-                    val targets = bricks.filter { it.row == pickup.row || it.col == pickup.col }
-                    for (t in targets) damageBrick(t, damage = max(2, damagePerHit + 1), fromChain = true)
-                }
+                pickup.triggeredThisTurn = true
+                fireLaserOrb(pickup, horizontal = true, vertical = true)
             }
         }
+    }
+
+    /**
+     * Laser orb shot: every brick in the orb's row and/or column takes the ball's damage
+     * (1, or 2 with Ball Storm / Multi-Ball). Orbs stay on the board and fire for every ball.
+     */
+    private fun fireLaserOrb(pickup: PickupEntity, horizontal: Boolean, vertical: Boolean) {
+        laserSoundCounter++
+        if (laserBeams.size < MAX_LASER_FX) {
+            if (horizontal) laserBeams.add(LaserBeamFx(isHorizontal = true, gridCoord = pickup.cy, rgb = 0x4ADE80, life = 1.0f))
+            if (vertical) laserBeams.add(LaserBeamFx(isHorizontal = false, gridCoord = pickup.cx, rgb = 0x38BDF8, life = 1.0f))
+        }
+        val dmg = if (multiBallTimer > 0f) max(damagePerHit, 2) else damagePerHit
+        val targets = bricks.filter { (horizontal && it.row == pickup.row) || (vertical && it.col == pickup.col) }
+        for (t in targets) damageBrick(t, damage = dmg, fromChain = true)
+        // No stage-clear call here: this runs inside the ball loop. update() checks for an
+        // empty board right after stepping the balls.
     }
 
     private fun damageBrick(brick: BrickEntity, damage: Int, fromChain: Boolean) {
@@ -1387,8 +1401,9 @@ class BrickQuestEngine(
         targetPaddleX = clampedLaunch
         turnNumber++
 
-        // Remove collected +1 ball pickups and triggered laser orbs
-        pickups.removeAll { it.collected || it.triggeredThisTurn }
+        // Remove collected +1 ball pickups. Laser orbs stay on the board (they move down with
+        // the bricks and keep firing every turn until they reach the danger line).
+        pickups.removeAll { it.collected }
 
         if (mode == BrickQuestMode.STAGE && bricks.isEmpty()) {
             beginStageClearSequence(delaySec = 0.35f)
@@ -1417,6 +1432,7 @@ class BrickQuestEngine(
     }
 
     companion object {
+        private const val MAX_LASER_FX = 24
         /** Points for breaking a brick (on top of 1 point per damage). */
         const val BRICK_BREAK_POINTS = 10
         /** Stage clear bonus per turn to spare under par. */
