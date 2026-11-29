@@ -388,6 +388,20 @@ class BrickQuestEngine(
             return ballsRemainingToSpawn + active
         }
 
+    /**
+     * While shooting: balls that already came back down and are waiting at the next launch
+     * spot (the pile the player sees growing at the bottom). 0 in other phases.
+     */
+    val returnedBallCount: Int
+        get() {
+            if (phase != TurnPhase.SHOOTING) return 0
+            var n = 0
+            for (i in 0 until balls.size) {
+                if (!balls[i].active) n++
+            }
+            return n
+        }
+
     /** Turns left before the lowest brick reaches the danger row (for the HUD). */
     val turnsUntilDanger: Int
         get() {

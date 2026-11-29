@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import com.brickbreaker.game.brickquest.data.BallSkin
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.min
@@ -560,6 +561,26 @@ class GameEngine(
      * Ultra-fast single-pass batched native Canvas renderer (pre-baked frame + ball sprites,
      * zero per-frame allocations, zero String GC).
      */
+    /** One ball sprite at the bottom with its "x N" count label beside it. */
+    private fun drawBallPile(
+        nc: AndroidCanvas,
+        sprite: Bitmap,
+        spriteHalf: Float,
+        bmpPaint: Paint,
+        labelPaint: Paint,
+        x: Float,
+        y: Float,
+        count: Int,
+        cs: Float,
+        ox: Float,
+        aw: Float
+    ) {
+        nc.drawBitmap(sprite, x - spriteHalf, y - spriteHalf, bmpPaint)
+        if (count <= 0) return
+        val labelX = (x + cs * 0.56f).coerceIn(ox + cs * 0.6f, ox + aw - cs * 0.6f)
+        nc.drawText(ballCountString(count), labelX, y + labelPaint.textSize * 0.32f, labelPaint)
+    }
+
     fun DrawScope.render(skin: BallSkin) {
         val cache = renderCache
         val metrics = cache.ensureLayout(size.width, size.height, density)
@@ -985,28 +1006,32 @@ class GameEngine(
                 )
             }
 
-            val showAnchorBall = simulation.phase == TurnPhase.AIMING ||
-                simulation.phase == TurnPhase.DROPPING ||
-                simulation.ballsRemainingToSpawn > 0 ||
-                simulation.nextLaunchX != null
-            val anchorX = ox + (simulation.nextLaunchX ?: simulation.launchX) * cw
-            val anchorY = oy + simulation.launchY * ch
-            if (showAnchorBall) {
-                nc.drawBitmap(ballSprite, anchorX - spriteHalf, anchorY - spriteHalf, bmpPaint)
-            }
-
+            // Ball piles at the bottom. Flying balls are never counted:
+            //  - aiming / dropping: one pile with the full volley
+            //  - shooting: balls still waiting in the launcher, and the balls that came back down
+            //    and gathered at the next launch spot (merged into one label when close together)
             val labelPaint = cache.labelPaint
-            val countVal = simulation.displayedBallCount
-            if (countVal > 0) {
-                labelPaint.textSize = (cs * 0.30f).coerceIn(14f, 30f)
-                labelPaint.color = android.graphics.Color.WHITE
-                val labelX = (anchorX + cs * 0.56f).coerceIn(ox + cs * 0.6f, ox + aw - cs * 0.6f)
-                nc.drawText(
-                    ballCountString(countVal),
-                    labelX,
-                    anchorY + labelPaint.textSize * 0.32f,
-                    labelPaint
-                )
+            labelPaint.textSize = (cs * 0.30f).coerceIn(14f, 30f)
+            labelPaint.color = android.graphics.Color.WHITE
+            val pileY = oy + simulation.launchY * ch
+            if (simulation.phase == TurnPhase.SHOOTING) {
+                val waiting = simulation.ballsRemainingToSpawn
+                val returned = simulation.returnedBallCount
+                val gatherX = simulation.nextLaunchX
+                val launchGridX = simulation.launchX
+                if (gatherX != null && returned > 0 && waiting > 0 && abs(gatherX - launchGridX) < 1.2f) {
+                    drawBallPile(nc, ballSprite, spriteHalf, bmpPaint, labelPaint, ox + gatherX * cw, pileY, waiting + returned, cs, ox, aw)
+                } else {
+                    if (waiting > 0) {
+                        drawBallPile(nc, ballSprite, spriteHalf, bmpPaint, labelPaint, ox + launchGridX * cw, pileY, waiting, cs, ox, aw)
+                    }
+                    if (gatherX != null && returned > 0) {
+                        drawBallPile(nc, ballSprite, spriteHalf, bmpPaint, labelPaint, ox + gatherX * cw, pileY, returned, cs, ox, aw)
+                    }
+                }
+            } else if (simulation.phase == TurnPhase.AIMING || simulation.phase == TurnPhase.DROPPING) {
+                val anchorX = ox + (simulation.nextLaunchX ?: simulation.launchX) * cw
+                drawBallPile(nc, ballSprite, spriteHalf, bmpPaint, labelPaint, anchorX, pileY, simulation.displayedBallCount, cs, ox, aw)
             }
 
             // 8. Floating Feedback Texts
