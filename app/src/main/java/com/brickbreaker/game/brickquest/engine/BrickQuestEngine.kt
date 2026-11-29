@@ -3,6 +3,7 @@ package com.brickbreaker.game.brickquest.engine
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -175,6 +176,50 @@ class BrickQuestEngine(
     var turnNumber: Int = 1
         private set
 
+    // ---- Scoring (like other brick breakers) ----
+    // 1 point per damage, +BRICK_BREAK_POINTS per brick broken, and on clear
+    // +TURN_BONUS_POINTS for every turn to spare (under par). Stars come from how fast you clear.
+
+    /** Shots fired in this stage. */
+    var shotsFired: Int = 0
+        private set
+
+    /** Turns the stage gives before the deepest brick reaches the danger line. */
+    var turnBudget: Int = 1
+        private set
+
+    /** Par = turn budget + 1. Clearing faster than par earns the bonus and 2-3 stars. */
+    val parTurns: Int get() = turnBudget + 1
+
+    /** Bonus added on stage clear (turns to spare under par x TURN_BONUS_POINTS). */
+    var clearBonus: Int = 0
+        private set
+    var turnsLeftAtClear: Int = 0
+        private set
+
+    private fun updateTurnBudget() {
+        var maxRow = 0
+        for (i in 0 until bricks.size) if (bricks[i].row > maxRow) maxRow = bricks[i].row
+        turnBudget = (dangerRow - maxRow).coerceAtLeast(1)
+    }
+
+    /**
+     * Stars for clearing on shot [shots]:
+     *   3 stars: within ~60% of the turn budget, 2 stars: within par (budget + 1), else 1 star.
+     * Tuned with a bot on the real engine: early stages mostly 3 stars, later stages 2 stars
+     * for a good clear, 1 star for a slow one, so 3 stars stay a real achievement.
+     * Examples: budget 6 -> 3* up to shot 4, 2* up to 7. Budget 3 -> 3* up to shot 2, 2* up to 4.
+     */
+    private fun starsForShots(shots: Int): Int {
+        val budget = turnBudget.coerceAtLeast(1)
+        val threeStarShots = ceil(budget * 0.6f).toInt().coerceAtLeast(1)
+        return when {
+            shots <= threeStarShots -> 3
+            shots <= parTurns -> 2
+            else -> 1
+        }
+    }
+
     var launchX: Float = ARENA_COLS / 2f
         private set
     var nextLaunchX: Float? = null
@@ -242,6 +287,7 @@ class BrickQuestEngine(
             total += hp
         }
         starTargetScore = max(600, total * 11)
+        updateTurnBudget()
     }
 
     // Temporary timed power-up bonuses (seconds remaining)
@@ -308,20 +354,26 @@ class BrickQuestEngine(
         }
     }
 
+    /**
+     * Stage mode: stars earned on clear, or (while playing) the stars you would still get if the
+     * next shot clears the stage. 0 on game over and in endless mode.
+     */
     val currentStarCount: Int
         get() {
-            val ratio = (score.toFloat() / starTargetScore.coerceAtLeast(1)).coerceIn(0f, 1.5f)
-            return when {
-                phase == TurnPhase.STAGE_CLEAR && ratio >= 0.85f -> 3
-                ratio >= 0.90f -> 3
-                ratio >= 0.55f -> 2
-                ratio >= 0.22f || phase == TurnPhase.STAGE_CLEAR -> 1
-                else -> 0
+            if (mode != BrickQuestMode.STAGE || phase == TurnPhase.GAME_OVER) return 0
+            val shots = when (phase) {
+                TurnPhase.SHOOTING, TurnPhase.CLEARING, TurnPhase.STAGE_CLEAR -> shotsFired
+                else -> shotsFired + 1
             }
+            return starsForShots(shots.coerceAtLeast(1))
         }
 
+    /** HUD star bar: share of par turns still left (drains as you use turns). */
     val starProgressRatio: Float
-        get() = (score.toFloat() / starTargetScore.coerceAtLeast(1)).coerceIn(0f, 1f)
+        get() {
+            if (mode != BrickQuestMode.STAGE) return 0f
+            return (1f - shotsFired.toFloat() / parTurns).coerceIn(0f, 1f)
+        }
 
     val displayedBallCount: Int
         get() {
@@ -365,6 +417,7 @@ class BrickQuestEngine(
             designHp[bricks[i].id] = bricks[i].hp
         }
         starTargetScore = max(600, totalHpSum * 11)
+        updateTurnBudget()
     }
 
     private fun spawnEndlessRow(row: Int, wave: Int) {
@@ -496,6 +549,7 @@ class BrickQuestEngine(
         isDraggingAim = false
         phase = TurnPhase.SHOOTING
         hasFiredThisStage = true
+        shotsFired++
         recycleAllBalls()
         nextLaunchX = null
         comboHitsThisTurn = 0
@@ -1209,8 +1263,7 @@ class BrickQuestEngine(
         brick.hp -= dealt
         brick.hitFlash = 1f
         comboHitsThisTurn++
-        val comboMult = (1 + comboHitsThisTurn / 12).coerceAtMost(4)
-        score += dealt * 10 * comboMult
+        score += dealt
 
         // Hitting a special power-up brick spawns a falling collectable capsule!
         if (!brick.powerUpDropped) {
@@ -1228,6 +1281,7 @@ class BrickQuestEngine(
 
         if (brick.hp <= 0) {
             brick.destroyed = true
+            score += BRICK_BREAK_POINTS
             val slot = gridIndex(brick.col, brick.row)
             if (slot >= 0 && brickGrid[slot] === brick) brickGrid[slot] = null
             // O(1) swap-remove (no ArrayList shifting!)
@@ -1311,6 +1365,9 @@ class BrickQuestEngine(
         ) {
             recycleAllBalls()
             ballsRemainingToSpawn = 0
+            turnsLeftAtClear = (parTurns - shotsFired).coerceAtLeast(0)
+            clearBonus = turnsLeftAtClear * TURN_BONUS_POINTS
+            score += clearBonus
             stageClearDelaySec = delaySec
             phase = TurnPhase.CLEARING
         }
@@ -1360,6 +1417,11 @@ class BrickQuestEngine(
     }
 
     companion object {
+        /** Points for breaking a brick (on top of 1 point per damage). */
+        const val BRICK_BREAK_POINTS = 10
+        /** Stage clear bonus per turn to spare under par. */
+        const val TURN_BONUS_POINTS = 100
+
         const val BASE_PADDLE_WIDTH = 2.75f
         const val EXPANDED_PADDLE_WIDTH = 4.30f
         const val MULTI_BALL_DURATION_SEC = 8.0f

@@ -420,6 +420,8 @@ class GameEngine(
     val score: Int get() = simulation.score
     val starProgressRatio: Float get() = simulation.starProgressRatio
     val currentStarCount: Int get() = simulation.currentStarCount
+    val clearBonus: Int get() = simulation.clearBonus
+    val turnsLeftAtClear: Int get() = simulation.turnsLeftAtClear
     val phase: TurnPhase get() = simulation.phase
     val turboSpeed: Boolean get() = simulation.turboSpeed
     val turnNumber: Int get() = simulation.turnNumber

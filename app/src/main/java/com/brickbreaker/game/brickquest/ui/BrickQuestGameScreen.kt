@@ -99,6 +99,8 @@ private class GameHudState {
     var score by mutableIntStateOf(0)
     var starRatio by mutableFloatStateOf(0f)
     var starCount by mutableIntStateOf(0)
+    var clearBonus by mutableIntStateOf(0)
+    var turnsLeftAtClear by mutableIntStateOf(0)
     var phase by mutableStateOf(TurnPhase.AIMING)
     var turbo by mutableStateOf(false)
     var turnNumber by mutableIntStateOf(1)
@@ -174,6 +176,8 @@ fun BrickQuestGameScreen(
                     hud.score = gameEngine.score
                     hud.starRatio = gameEngine.starProgressRatio
                     hud.starCount = gameEngine.currentStarCount
+                    hud.clearBonus = gameEngine.clearBonus
+                    hud.turnsLeftAtClear = gameEngine.turnsLeftAtClear
                     onStageCleared(stageNumber, gameEngine.currentStarCount.coerceAtLeast(1))
                 }
                 TurnPhase.GAME_OVER -> {
@@ -433,6 +437,8 @@ private fun GameModalOverlays(
             stageNumber = stageNumber,
             score = hud.score,
             stars = hud.starCount.coerceAtLeast(1),
+            clearBonus = hud.clearBonus,
+            turnsLeft = hud.turnsLeftAtClear,
             hasNextStage = stageNumber < TOTAL_QUEST_STAGES,
             onNextStage = onNextStage,
             onReplay = onRestart,
@@ -980,6 +986,8 @@ private fun StageClearOverlay(
     stageNumber: Int,
     score: Int,
     stars: Int,
+    clearBonus: Int,
+    turnsLeft: Int,
     hasNextStage: Boolean,
     onNextStage: () -> Unit,
     onReplay: () -> Unit,
@@ -1087,6 +1095,16 @@ private fun StageClearOverlay(
                             text = "$score",
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
                             color = Color.White
+                        )
+                        Text(
+                            text = if (turnsLeft > 0) {
+                                "incl. +$clearBonus bonus: $turnsLeft turn${if (turnsLeft == 1) "" else "s"} under par"
+                            } else {
+                                "Clear it in fewer turns for a bonus and more stars"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (turnsLeft > 0) BrickQuestColors.NeonGold else BrickQuestColors.TextSecondary,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }

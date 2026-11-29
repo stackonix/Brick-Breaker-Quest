@@ -64,7 +64,8 @@ class BrickQuestStore(private val context: Context) {
     private object Keys {
         val HIGHEST_STAGE = intPreferencesKey("bq_highest_stage")
         val STAGE_STARS = stringPreferencesKey("bq_stage_stars")
-        val ENDLESS_BEST = intPreferencesKey("bq_endless_best")
+        // v2: scoring changed (1 point per damage), so old inflated bests are not carried over
+        val ENDLESS_BEST = intPreferencesKey("bq_endless_best_v2")
         val BALL_SKIN = stringPreferencesKey("bq_ball_skin")
         val LIGHTNING_COUNT = intPreferencesKey("bq_lightning_count")
         val EXTRA_BALLS_COUNT = intPreferencesKey("bq_extra_balls_count")
